@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!sites/
+!sites/**
+!infra/
+!infra/apache/
+!infra/apache/**
+!infra/symfony/
+!infra/symfony/**
+**/.env*
+**/.git
+**/secrets
+**/*.key
+**/*.pem

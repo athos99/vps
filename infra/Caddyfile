@@ -1,0 +1,18 @@
+{$SITE_SCHEME}://app1.{$BASE_DOMAIN} {
+    reverse_proxy app1:80
+}
+{$SITE_SCHEME}://app2.{$BASE_DOMAIN} {
+    reverse_proxy app2:80
+}
+{$SITE_SCHEME}://app3.{$BASE_DOMAIN} {
+    reverse_proxy app3:80
+}
+{$SITE_SCHEME}://symfony-ux.{$BASE_DOMAIN} {
+    basic_auth {
+        import /run/secrets/symfony_auth
+    }
+    reverse_proxy symfony-ux:80 {
+        header_up -Authorization
+        flush_interval -1
+    }
+}

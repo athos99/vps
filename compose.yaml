@@ -1,0 +1,148 @@
+name: vps-pg
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+x-demo: &demo
+  <<: *common
+  mem_limit: 112m
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    mem_limit: 96m
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:80:80"
+      - "${WEB_BIND:-0.0.0.0}:443:443"
+    environment:
+      BASE_DOMAIN: "${BASE_DOMAIN:?BASE_DOMAIN requis}"
+      SITE_SCHEME: "${SITE_SCHEME:?SITE_SCHEME requis}"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    secrets: [symfony_auth]
+    networks: [front1, front2, front3, frontux]
+
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    mem_limit: 320m
+    shm_size: 64mb
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=25
+      - -c
+      - effective_cache_size=256MB
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/10-apps.sh:/docker-entrypoint-initdb.d/10-apps.sh:ro
+    secrets: [db_admin, db_app1, db_app2, db_app3, db_symfony_ux]
+    networks: [sql1, sql2, sql3, sqlux]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
+
+  app1:
+    <<: *demo
+    image: "${IMAGE_PREFIX:?IMAGE_PREFIX requis}-app1:${IMAGE_TAG:?IMAGE_TAG requis}"
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/db_app1
+      APP_SECRET_FILE: /run/secrets/key_app1
+    secrets: [db_app1, key_app1]
+    networks: [front1, sql1]
+
+  app2:
+    <<: *demo
+    image: "${IMAGE_PREFIX:?IMAGE_PREFIX requis}-app2:${IMAGE_TAG:?IMAGE_TAG requis}"
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/db_app2
+      APP_SECRET_FILE: /run/secrets/key_app2
+    secrets: [db_app2, key_app2]
+    networks: [front2, sql2]
+
+  app3:
+    <<: *demo
+    image: "${IMAGE_PREFIX:?IMAGE_PREFIX requis}-app3:${IMAGE_TAG:?IMAGE_TAG requis}"
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/db_app3
+      APP_SECRET_FILE: /run/secrets/key_app3
+    secrets: [db_app3, key_app3]
+    networks: [front3, sql3]
+
+  symfony-ux:
+    <<: *common
+    image: "${IMAGE_PREFIX:?IMAGE_PREFIX requis}-symfony-ux:${IMAGE_TAG:?IMAGE_TAG requis}"
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: prod
+      APP_DEBUG: "0"
+      DEFAULT_URI: "${SITE_SCHEME}://symfony-ux.${BASE_DOMAIN}${PUBLIC_PORT_SUFFIX:-}/"
+      APP_SHARE_DIR: var/share
+      MAILER_DSN: "null://null"
+      MESSENGER_TRANSPORT_DSN: "doctrine://default?auto_setup=0"
+    secrets: [db_symfony_ux, key_symfony_ux, openrouter_key, kilocode_key, opencode_key, qwen36_key, qwen38_key]
+    volumes:
+      - ux_sessions:/var/www/html/var/sessions
+      - ux_share:/var/www/html/var/share
+    networks: [frontux, sqlux]
+
+networks:
+  front1: {}
+  front2: {}
+  front3: {}
+  frontux: {}
+  sql1: {internal: true}
+  sql2: {internal: true}
+  sql3: {internal: true}
+  sqlux: {internal: true}
+
+volumes:
+  postgres_data: {}
+  caddy_data: {}
+  caddy_config: {}
+  ux_sessions: {}
+  ux_share: {}
+
+secrets:
+  db_admin: {file: ./secrets/db_admin}
+  db_app1: {file: ./secrets/db_app1}
+  db_app2: {file: ./secrets/db_app2}
+  db_app3: {file: ./secrets/db_app3}
+  db_symfony_ux: {file: ./secrets/db_symfony_ux}
+  key_app1: {file: ./secrets/key_app1}
+  key_app2: {file: ./secrets/key_app2}
+  key_app3: {file: ./secrets/key_app3}
+  key_symfony_ux: {file: ./secrets/key_symfony_ux}
+  symfony_auth: {file: ./secrets/symfony_auth}
+  openrouter_key: {file: ./secrets/openrouter_key}
+  kilocode_key: {file: ./secrets/kilocode_key}
+  opencode_key: {file: ./secrets/opencode_key}
+  qwen36_key: {file: ./secrets/qwen36_key}
+  qwen38_key: {file: ./secrets/qwen38_key}

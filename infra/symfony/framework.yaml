@@ -1,0 +1,10 @@
+# Appliqué uniquement à l'image construite par VPS, pas au dépôt externe.
+framework:
+    trusted_proxies: 'REMOTE_ADDR'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port']
+    session:
+        handler_id: null
+        save_path: '%kernel.project_dir%/var/sessions'
+        cookie_secure: auto
+        cookie_httponly: true
+        cookie_samesite: lax

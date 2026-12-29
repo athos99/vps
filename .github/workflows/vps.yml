@@ -1,0 +1,59 @@
+name: VPS PostgreSQL
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: vps-pg-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Initialiser les secrets de test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apache2-utils
+          bash scripts/init.sh
+          sed -i "s|^IMAGE_PREFIX=.*|IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}-pg|;s/^IMAGE_TAG=.*/IMAGE_TAG=$GITHUB_SHA/;s/^WEB_BIND=.*/WEB_BIND=127.0.0.1/" .env
+      - name: Construire les quatre images (Symfony depuis le commit épinglé)
+        run: bash scripts/build-images.sh all
+      - name: Vérifier PHP et la pile limitée en mémoire
+        run: |
+          set -euo pipefail
+          docker compose config --quiet
+          for app in app1 app2 app3; do
+            docker compose run --rm --no-deps -T "$app" php -l public/index.php
+          done
+          docker compose up -d --pull missing --wait --wait-timeout 180
+          bash scripts/check.sh
+      - name: Publier seulement les images testées sur main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for app in app1 app2 app3 symfony-ux; do
+            docker push "ghcr.io/${GITHUB_REPOSITORY,,}-pg-$app:$GITHUB_SHA"
+          done
+      - name: Indiquer le SHA à déployer
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          printf '### Version prête à déployer\n\n`%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Nettoyer uniquement la pile éphémère du runner
+        if: always()
+        run: |
+          if [[ -f .env && -d secrets ]]; then docker compose down -v; fi

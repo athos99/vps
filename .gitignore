@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+secrets/
+external/
+.build/
+backups/
+*.tar
+*.tar.gz
+*.zip
+*.dump
+*.log
+*.pem
+*.key
+.deploy.lock
+backup/
